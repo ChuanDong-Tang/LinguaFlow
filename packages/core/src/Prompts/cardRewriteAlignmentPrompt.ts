@@ -1,4 +1,4 @@
-export const CARD_REWRITE_ALIGNMENT_PROMPT_VERSION = "card_rewrite_alignment_v10";
+export const CARD_REWRITE_ALIGNMENT_PROMPT_VERSION = "card_rewrite_alignment_v11";
 export const CARD_REWRITE_ALIGNMENT_MAX_SHARED_TARGETS = 3;
 
 export interface CardRewriteAlignmentGroup {
@@ -55,9 +55,11 @@ export function buildCardRewriteAlignmentPrompt(input: {
   return {
     systemPrompt: `Align finalized rewrite sentences T to the user's exact original source fragments S by meaning. Source may mix languages and have messy punctuation. Do not change or resegment T.
 Return groups in increasing T and S order; every T belongs to exactly one group. A group contains one T normally, at most three adjacent T only when they express the same original passage. Specify inclusive integer boundaries sourceStart/sourceEnd and targetStart/targetEnd, not arrays. A group must cover a continuous original S span; do not stretch a range across unrelated source ideas. Separate groups must not overlap source ranges. You may leave unused S filler. Do not invent IDs: source index must be 0..${input.sourceSegments.length - 1} and target index 0..${input.targetSegments.length - 1}.
+S IDs identify punctuation-delimited fragments, NOT whole sentences. T IDs identify complete rewrite sentences. Their numbering is independent: never pair them by position or renumber S as sentences. Match meaning even when both sides are English. A filler such as "You know," cannot represent a substantive sentence about a place or event.
+For each group also return sourceQuote and targetQuote: copy ALL text from the selected S fragments and T sentences verbatim, in order. Do not paraphrase these quotes. First find the original words expressing the target meaning, then copy their actual IDs. Quotes will be checked against the IDs; a mismatch is rejected.
 Indices are zero-based inclusive IDs, never counts or character offsets. Before returning, check that every actual T ID appears once and every S ID exists in the input. Never copy an example's ranges into the real mapping.
 Return JSON only, with no markdown or explanation. This is a one-group shape example only; produce as many groups as the actual input requires:
-{"groups":[{"targetStart":0,"targetEnd":0,"sourceStart":0,"sourceEnd":0}]}`,
+{"groups":[{"targetStart":0,"targetEnd":0,"sourceStart":0,"sourceEnd":0,"sourceQuote":"<exact S0 text>","targetQuote":"<exact T0 text>"}]}`,
     userPrompt: JSON.stringify({
       source: input.sourceSegments.map((segment) => ({ id: `S${segment.ordinal}`, text: segment.text })),
       target: input.targetSegments.map((segment) => ({ id: `T${segment.ordinal}`, text: segment.text })),
@@ -84,6 +86,9 @@ export function parseCardRewriteAlignmentOutput(input: {
   output: string;
   sourceOrdinals: readonly number[];
   targetOrdinals: readonly number[];
+  /** Worker supplies both to require quote-grounded indexes from model output. */
+  sourceSegments?: ReadonlyArray<{ ordinal: number; text: string }>;
+  targetSegments?: ReadonlyArray<{ ordinal: number; text: string }>;
 }): CardRewriteAlignmentGroup[] {
   const value = parseJsonObject(input.output);
   const candidateRows = value && typeof value === "object"
@@ -116,6 +121,22 @@ export function parseCardRewriteAlignmentOutput(input: {
     || group.targetOrdinals.some((ordinal) => !targetSet.has(ordinal)))) {
     throw new Error("CARD_REWRITE_ALIGNMENT_ORDINAL_OUT_OF_RANGE");
   }
+  for (let index = 0; index < groups.length; index += 1) {
+    const row = rows[index] as Record<string, unknown>;
+    const group = groups[index]!;
+    for (const [segments, ordinals, quote, code] of [
+      [input.sourceSegments, group.sourceOrdinals, row.sourceQuote, "SOURCE"],
+      [input.targetSegments, group.targetOrdinals, row.targetQuote, "TARGET"],
+    ] as const) {
+      if (!segments) continue;
+      const byOrdinal = new Map(segments.map(segment => [segment.ordinal, segment.text]));
+      const expected = ordinals.map(ordinal => byOrdinal.get(ordinal) ?? "").join("");
+      const compact = (text: string) => text.replace(/\s/gu, "");
+      if (typeof quote !== "string" || !compact(expected) || compact(quote) !== compact(expected)) {
+        throw new Error(`CARD_REWRITE_ALIGNMENT_${code}_QUOTE_MISMATCH`);
+      }
+    }
+  }
   // JSON row order is not semantic order. Normalize it before checking the
   // actual source-to-target mapping; crossed source ideas still fail below.
   groups.sort((a, b) => a.targetOrdinals[0]! - b.targetOrdinals[0]!);
@@ -145,6 +166,9 @@ export function parseCardRewriteAlignmentOutput(input: {
   // start of the next. Assign that single boundary unit to one side instead
   // of chaining otherwise separate target sentences into a giant group.
   for (let index = 1; index < completed.length; index += 1) {
+    // Quote-grounded mappings must retain every validated source fragment.
+    // Coalesce bounded overlaps below rather than arbitrarily trimming them.
+    if (input.sourceSegments) break;
     const previous = completed[index - 1]!;
     const current = completed[index]!;
     if (previous.sourceOrdinals.at(-1) !== current.sourceOrdinals[0]) continue;

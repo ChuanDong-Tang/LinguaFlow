@@ -96,7 +96,8 @@ export class CardRewriteAlignmentWorkerService {
           companionMode: "rewrite_only",
           systemPrompt: activePrompt.systemPrompt,
           rawUserPrompt: true,
-          maxOutputTokens: Math.min(2_000, Math.max(300, (sourceUnits.length + targetSegments.length) * 40)),
+          maxOutputTokens: Math.min(8_000, Math.max(600,
+            Math.ceil((source.originalText.length + source.rewrittenText.length) * 0.75) + targetSegments.length * 80)),
         }, (event) => {
           if (event.type === "delta") output += event.text;
           if (event.type === "done") usage = event.usage;
@@ -110,6 +111,8 @@ export class CardRewriteAlignmentWorkerService {
           output,
           sourceOrdinals: sourceUnits.map((segment) => segment.ordinal),
           targetOrdinals: targetSegments.map((segment) => segment.ordinal),
+          sourceSegments: sourceUnits,
+          targetSegments,
         });
         try {
           groups = parse();

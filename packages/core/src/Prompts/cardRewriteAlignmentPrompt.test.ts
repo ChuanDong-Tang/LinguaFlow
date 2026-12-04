@@ -245,3 +245,31 @@ test("shape example does not invent source or target IDs for a short input", () 
   const example = prompt.systemPrompt.slice(prompt.systemPrompt.indexOf('{"groups"'));
   assert.doesNotThrow(() => parseCardRewriteAlignmentOutput({ output: example, sourceOrdinals: [0, 1], targetOrdinals: [0] }));
 });
+
+test("rejects invented index-to-quote associations even when indexes are monotonic", () => {
+  const common = {
+    sourceOrdinals: [0, 1, 2], targetOrdinals: [0, 1],
+    sourceSegments: [{ ordinal: 0, text: "A," }, { ordinal: 1, text: "B," }, { ordinal: 2, text: "C." }],
+    targetSegments: [{ ordinal: 0, text: "First." }, { ordinal: 1, text: "Second." }],
+  };
+  const rows = [
+    { source: [0], target: 0, sourceQuote: "B,", targetQuote: "First." },
+    { source: [1, 2], target: 1, sourceQuote: "B, C.", targetQuote: "Second." },
+  ];
+  assert.throws(() => parseCardRewriteAlignmentOutput({ ...common, output: JSON.stringify({ groups: rows }) }), /SOURCE_QUOTE_MISMATCH/);
+  rows[0]!.sourceQuote = "A,"; rows[0]!.targetQuote = "Second.";
+  assert.throws(() => parseCardRewriteAlignmentOutput({ ...common, output: JSON.stringify({ groups: rows }) }), /TARGET_QUOTE_MISMATCH/);
+});
+
+test("quote-grounded shared boundaries preserve quoted source instead of dropping a fragment", () => {
+  const groups = parseCardRewriteAlignmentOutput({
+    output: JSON.stringify({ groups: [
+      { source: [0, 1], target: 0, sourceQuote: "A, B,", targetQuote: "First." },
+      { source: [1, 2], target: 1, sourceQuote: "B, C.", targetQuote: "Second." },
+    ] }),
+    sourceOrdinals: [0, 1, 2], targetOrdinals: [0, 1],
+    sourceSegments: [{ ordinal: 0, text: "A," }, { ordinal: 1, text: "B," }, { ordinal: 2, text: "C." }],
+    targetSegments: [{ ordinal: 0, text: "First." }, { ordinal: 1, text: "Second." }],
+  });
+  assert.deepEqual(groups, [{ sourceOrdinals: [0, 1, 2], targetOrdinals: [0, 1] }]);
+});
