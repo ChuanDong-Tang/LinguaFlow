@@ -8,7 +8,7 @@ test("repairs a non-contiguous model mapping once without expanding the original
   const job: CardEnrichmentJobEntity = {
     id: "job-1", userId: "user-1", sourceKind: "card", sourceId: "card-1",
     jobType: "align_rewrite_original", attempts: 1, priority: 0,
-    inputHash: "hash", inputVersion: "card_rewrite_alignment_v9", workerId: "worker-1", payload: null,
+    inputHash: "hash", inputVersion: "card_rewrite_alignment_v10", workerId: "worker-1", payload: null,
   };
   const generated = [
     JSON.stringify({ matches: [{ target: 0, source: [0, 2] }, { target: 1, source: [1] }] }),
@@ -51,7 +51,7 @@ test("does not persist an invalid mapping when the bounded repair also fails", a
   const job: CardEnrichmentJobEntity = {
     id: "job-2", userId: "user-1", sourceKind: "card", sourceId: "card-2",
     jobType: "align_rewrite_original", attempts: 3, priority: 0,
-    inputHash: "hash", inputVersion: "card_rewrite_alignment_v9", workerId: "worker-1", payload: null,
+    inputHash: "hash", inputVersion: "card_rewrite_alignment_v10", workerId: "worker-1", payload: null,
   };
   let calls = 0;
   let saved = false;
@@ -88,7 +88,7 @@ test("uses the only exact original span for up to three rewrite sentences withou
   const job: CardEnrichmentJobEntity = {
     id: "job-3", userId: "user-1", sourceKind: "card", sourceId: "card-3",
     jobType: "align_rewrite_original", attempts: 1, priority: 0,
-    inputHash: "hash", inputVersion: "card_rewrite_alignment_v9", workerId: "worker-1", payload: null,
+    inputHash: "hash", inputVersion: "card_rewrite_alignment_v10", workerId: "worker-1", payload: null,
   };
   let completed: unknown;
   const repository = {

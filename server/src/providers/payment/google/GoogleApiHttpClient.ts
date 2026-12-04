@@ -1,4 +1,5 @@
 import { fetch, ProxyAgent } from "undici";
+import { setTimeout as sleep } from "node:timers/promises";
 import { getRuntimeConfig } from "../../../config/runtimeConfig.js";
 import {
   GooglePlayBillingConfigError,
@@ -22,7 +23,7 @@ export async function fetchGoogleApi(input: string | URL, init?: Parameters<type
       ? AbortSignal.any([init.signal, timeoutSignal])
       : timeoutSignal;
     try {
-      return await fetch(input, {
+      const response = await fetch(input, {
         ...init,
         signal,
         ...(config.apiProxyUrl
@@ -34,6 +35,19 @@ export async function fetchGoogleApi(input: string | URL, init?: Parameters<type
             }
           : {}),
       });
+      const method = (init?.method ?? "GET").toUpperCase();
+      const retryableRead = (method === "GET" || method === "HEAD")
+        && [429, 500, 502, 503, 504].includes(response.status);
+      const retryDelayMs = Math.max(
+        config.apiRetryBaseDelayMs * 2 ** (attempts - 1),
+        retryAfterMs(response.headers.get("retry-after")),
+      );
+      if (!retryableRead || attempts >= config.apiMaxAttempts || signal.aborted
+        || Date.now() + retryDelayMs >= deadline) return response;
+      // Release the failed response before reusing the connection. Never add
+      // HTTP retries to acknowledge/cancel or other state-changing POSTs.
+      await response.body?.cancel();
+      await sleep(retryDelayMs, undefined, { signal });
     } catch (error) {
       if (error instanceof GooglePlayBillingConfigError) throw error;
       lastError = error;
@@ -41,7 +55,7 @@ export async function fetchGoogleApi(input: string | URL, init?: Parameters<type
       if (init?.signal?.aborted || attempts >= config.apiMaxAttempts) break;
       const delayMs = config.apiRetryBaseDelayMs * 2 ** (attempts - 1);
       if (Date.now() + delayMs >= deadline) break;
-      await delay(delayMs);
+      try { await sleep(delayMs, undefined, { signal }); } catch { break; }
     }
   }
 
@@ -103,8 +117,12 @@ function resetProxyDispatcher(): void {
   if (dispatcher) void dispatcher.close().catch(() => undefined);
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function retryAfterMs(value: string | null): number {
+  if (!value) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1_000);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
 }
 
 function describeNetworkError(error: unknown): string {

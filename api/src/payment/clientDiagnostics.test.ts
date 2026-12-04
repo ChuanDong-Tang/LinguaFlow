@@ -24,3 +24,18 @@ test("authenticated event uses server identity; rejects invalid data; writer out
     assert.equal((await send({ stage: "request", message: "x".repeat(5000) })).statusCode, 413);
   } finally { await app.close(); }
 });
+
+test("purchase cancellations are informational; product failures remain warnings", async () => {
+  const app = Fastify(); const events: any[] = [];
+  registerGoogleBillingDiagnostics(app, {
+    authorize: async () => ({ userId: "user" }), allowed: async () => true,
+    writer: { create: async input => { events.push(input); } },
+  });
+  try {
+    for (const stage of ["request", "callback", "products"]) {
+      assert.equal((await app.inject({ method: "POST", url: "/payment/google-play/client-error", payload: { stage, code: "user-cancelled" } })).statusCode, 202);
+    }
+    assert.deepEqual(events.map(e => [e.status, e.level]), [["ignored", "info"], ["ignored", "info"], ["failed", "warn"]]);
+    assert.equal(events[0].errorCode, "GOOGLE_PLAY_USER_CANCELLED");
+  } finally { await app.close(); }
+});

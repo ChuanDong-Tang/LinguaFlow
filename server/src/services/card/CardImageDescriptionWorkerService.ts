@@ -2,7 +2,7 @@ import type { CardEnrichmentRepository } from "@lf/core/ports/repository/CardEnr
 import type { SystemEventLogRepository } from "@lf/core/ports/repository/SystemEventLogRepository.js";
 import type { ResourceGovernor } from "../resource/ResourceGovernor.js";
 import type { CardService } from "./CardService.js";
-import { resolveEnrichmentRetry, safeEnrichmentErrorMessage, safeEnrichmentErrorMetadata } from "./EnrichmentJobRetry.js";
+import { isTaskInProgress, resolveEnrichmentRetry, safeEnrichmentErrorMessage, safeEnrichmentErrorMetadata } from "./EnrichmentJobRetry.js";
 import {
   CARD_IMAGE_DESCRIPTION_PROMPT_VERSION,
   CARD_IMAGE_DESCRIPTION_RESULT_VERSION,
@@ -89,7 +89,7 @@ export class CardImageDescriptionWorkerService {
       userId,
       module: "card",
       event: `card.image_description_backfill.${status}`,
-      level: status === "success" ? "info" : status === "retry" ? "warn" : "error",
+      level: status === "success" || (status === "retry" && isTaskInProgress(error)) ? "info" : status === "retry" ? "warn" : "error",
       status: status === "retry" ? "ignored" : status,
       errorCode: error && typeof error === "object" && "code" in error ? String(error.code) : null,
       errorMessage: error instanceof Error ? error.message.slice(0, 500) : null,

@@ -42,6 +42,8 @@ export class CardRewriteAlignmentWorkerService {
     const requestId = `card_rewrite_alignment_${job.id}:attempt:${job.attempts}`;
     let output = "";
     let repairAttempted = false;
+    let sourceUnitCount = 0;
+    let targetSegmentCount = 0;
     let usage: Extract<ChatTextGenerationStreamEvent, { type: "done" }>["usage"];
     try {
       const source = await this.repository.loadRewriteAlignmentSource(job);
@@ -73,6 +75,8 @@ export class CardRewriteAlignmentWorkerService {
         return;
       }
       const sourceUnits = buildCardRewriteAlignmentSourceUnits({ sourceText: source.originalText, segments: sourceSegments });
+      sourceUnitCount = sourceUnits.length;
+      targetSegmentCount = targetSegments.length;
       const prompt = buildCardRewriteAlignmentPrompt({
         sourceSegments: sourceUnits,
         targetSegments,
@@ -92,7 +96,7 @@ export class CardRewriteAlignmentWorkerService {
           companionMode: "rewrite_only",
           systemPrompt: activePrompt.systemPrompt,
           rawUserPrompt: true,
-          maxOutputTokens: Math.min(2_000, Math.max(300, (sourceSegments.length + targetSegments.length) * 40)),
+          maxOutputTokens: Math.min(2_000, Math.max(300, (sourceUnits.length + targetSegments.length) * 40)),
         }, (event) => {
           if (event.type === "delta") output += event.text;
           if (event.type === "done") usage = event.usage;
@@ -169,6 +173,9 @@ export class CardRewriteAlignmentWorkerService {
         durationMs: Date.now() - startedAt,
         outputChars: output.length,
         repairAttempted,
+        sourceUnitCount,
+        targetSegmentCount,
+        promptVersion: CARD_REWRITE_ALIGNMENT_PROMPT_VERSION,
         nextAttemptAt: retry.retryAt?.toISOString() ?? null,
         ...safeEnrichmentErrorMetadata(error),
       });

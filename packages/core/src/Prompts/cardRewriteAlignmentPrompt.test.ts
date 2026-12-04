@@ -225,3 +225,23 @@ test("rejects duplicated or crossed target mappings", () => {
     targetOrdinals: [0],
   }));
 });
+
+test("normalizes unordered rows without changing their mapping or accepting crossed ideas", () => {
+  assert.deepEqual(parseCardRewriteAlignmentOutput({
+    output: JSON.stringify({ groups: [{ source: 1, target: 1 }, { source: 0, target: 0 }] }),
+    sourceOrdinals: [0, 1], targetOrdinals: [0, 1],
+  }), [{ sourceOrdinals: [0], targetOrdinals: [0] }, { sourceOrdinals: [1], targetOrdinals: [1] }]);
+  assert.throws(() => parseCardRewriteAlignmentOutput({
+    output: JSON.stringify({ groups: [{ source: 0, target: 1 }, { source: 1, target: 0 }] }),
+    sourceOrdinals: [0, 1], targetOrdinals: [0, 1],
+  }), /NON_MONOTONIC/);
+});
+
+test("shape example does not invent source or target IDs for a short input", () => {
+  const prompt = buildCardRewriteAlignmentPrompt({
+    sourceSegments: [{ ordinal: 0, text: "A" }, { ordinal: 1, text: "B" }],
+    targetSegments: [{ ordinal: 0, text: "A and B." }],
+  });
+  const example = prompt.systemPrompt.slice(prompt.systemPrompt.indexOf('{"groups"'));
+  assert.doesNotThrow(() => parseCardRewriteAlignmentOutput({ output: example, sourceOrdinals: [0, 1], targetOrdinals: [0] }));
+});

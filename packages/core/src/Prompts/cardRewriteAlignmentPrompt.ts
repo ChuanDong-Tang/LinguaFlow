@@ -1,4 +1,4 @@
-export const CARD_REWRITE_ALIGNMENT_PROMPT_VERSION = "card_rewrite_alignment_v9";
+export const CARD_REWRITE_ALIGNMENT_PROMPT_VERSION = "card_rewrite_alignment_v10";
 export const CARD_REWRITE_ALIGNMENT_MAX_SHARED_TARGETS = 3;
 
 export interface CardRewriteAlignmentGroup {
@@ -55,8 +55,9 @@ export function buildCardRewriteAlignmentPrompt(input: {
   return {
     systemPrompt: `Align finalized rewrite sentences T to the user's exact original source fragments S by meaning. Source may mix languages and have messy punctuation. Do not change or resegment T.
 Return groups in increasing T and S order; every T belongs to exactly one group. A group contains one T normally, at most three adjacent T only when they express the same original passage. Specify inclusive integer boundaries sourceStart/sourceEnd and targetStart/targetEnd, not arrays. A group must cover a continuous original S span; do not stretch a range across unrelated source ideas. Separate groups must not overlap source ranges. You may leave unused S filler. Do not invent IDs: source index must be 0..${input.sourceSegments.length - 1} and target index 0..${input.targetSegments.length - 1}.
-Return JSON only, with no markdown or explanation, in exactly this shape:
-{"groups":[{"targetStart":0,"targetEnd":0,"sourceStart":0,"sourceEnd":1},{"targetStart":1,"targetEnd":2,"sourceStart":2,"sourceEnd":3}]}`,
+Indices are zero-based inclusive IDs, never counts or character offsets. Before returning, check that every actual T ID appears once and every S ID exists in the input. Never copy an example's ranges into the real mapping.
+Return JSON only, with no markdown or explanation. This is a one-group shape example only; produce as many groups as the actual input requires:
+{"groups":[{"targetStart":0,"targetEnd":0,"sourceStart":0,"sourceEnd":0}]}`,
     userPrompt: JSON.stringify({
       source: input.sourceSegments.map((segment) => ({ id: `S${segment.ordinal}`, text: segment.text })),
       target: input.targetSegments.map((segment) => ({ id: `T${segment.ordinal}`, text: segment.text })),
@@ -115,6 +116,9 @@ export function parseCardRewriteAlignmentOutput(input: {
     || group.targetOrdinals.some((ordinal) => !targetSet.has(ordinal)))) {
     throw new Error("CARD_REWRITE_ALIGNMENT_ORDINAL_OUT_OF_RANGE");
   }
+  // JSON row order is not semantic order. Normalize it before checking the
+  // actual source-to-target mapping; crossed source ideas still fail below.
+  groups.sort((a, b) => a.targetOrdinals[0]! - b.targetOrdinals[0]!);
   for (let index = 1; index < groups.length; index += 1) {
     const previous = groups[index - 1]!;
     const current = groups[index]!;

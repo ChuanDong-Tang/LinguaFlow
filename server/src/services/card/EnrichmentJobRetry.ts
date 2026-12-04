@@ -14,6 +14,10 @@ export function resolveEnrichmentRetry(
   maxAttempts: number,
   now = Date.now(),
 ): EnrichmentRetry {
+  if (isTaskInProgress(error)) {
+    // The other task owns generation. Wait without exhausting this job's budget.
+    return { retryAt: new Date(now + 30_000), preserveAttempt: true };
+  }
   if (error instanceof ResourceLimitedError) {
     const retryAfterMs = Math.max(1_000, error.retryAfterMs);
     const jitterMs = Math.floor(Math.random() * Math.min(5_000, Math.max(500, retryAfterMs / 10)));
@@ -38,12 +42,19 @@ export function resolveEnrichmentRetry(
       preserveAttempt: false,
     };
   }
+  if (error && typeof error === "object" && "code" in error && error.code === "UPSTREAM_AI_ERROR") {
+    return { retryAt: null, preserveAttempt: false };
+  }
   return {
     retryAt: attempts >= maxAttempts
       ? null
       : new Date(now + Math.min(60_000, 1_000 * (2 ** Math.max(0, attempts - 1)))),
     preserveAttempt: false,
   };
+}
+
+export function isTaskInProgress(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === "TASK_IN_PROGRESS");
 }
 
 export function safeEnrichmentErrorMessage(error: unknown): string {
