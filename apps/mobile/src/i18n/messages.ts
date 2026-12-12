@@ -1,5 +1,9 @@
 export const messages = {
   "zh-CN": {
+    "pro.alert.upgrade_account_title": "无法确认原订阅",
+    "pro.alert.upgrade_apple_account_message": "当前 Apple 购买账号未能匹配原订阅，已停止升级以避免重复付费。请检查“媒体与购买项目”账号，使用原购买账号恢复购买后重试。",
+    "pro.alert.upgrade_google_account_message": "当前 Google Play 账号未能匹配原订阅，已停止升级以避免重复付费。请切换到原购买账号，恢复购买后重试。",
+
     "auth.login.agree_prefix": "我已阅读并同意",
     "auth.login.terms": "用户协议",
     "auth.login.and": "和",
@@ -1000,6 +1004,10 @@ export const messages = {
     "common.remove": "移除"
   },
   "zh-TW": {
+    "pro.alert.upgrade_account_title": "無法確認原訂閱",
+    "pro.alert.upgrade_apple_account_message": "目前 Apple 購買帳號未能符合原訂閱，已停止升級以避免重複付費。請檢查「媒體與購買項目」帳號，使用原購買帳號恢復購買後重試。",
+    "pro.alert.upgrade_google_account_message": "目前 Google Play 帳號未能符合原訂閱，已停止升級以避免重複付費。請切換至原購買帳號，恢復購買後重試。",
+
     "auth.login.agree_prefix": "我已閱讀並同意",
     "auth.login.terms": "使用者協議",
     "auth.login.and": "和",
@@ -2000,6 +2008,10 @@ export const messages = {
     "common.remove": "移除"
   },
   "en-US": {
+    "pro.alert.upgrade_account_title": "Original subscription not confirmed",
+    "pro.alert.upgrade_apple_account_message": "We could not match the original subscription to your current Apple purchase account. The upgrade was stopped to avoid duplicate charges. Check Media & Purchases, restore purchases with the original account, then try again.",
+    "pro.alert.upgrade_google_account_message": "We could not match the original subscription to your current Google Play account. The upgrade was stopped to avoid duplicate charges. Switch to the original purchase account, restore purchases, then try again.",
+
     "auth.login.agree_prefix": "I have read and agree to the",
     "auth.login.terms": "Terms of Service",
     "auth.login.and": "and",
@@ -3000,6 +3012,10 @@ export const messages = {
     "common.remove": "Remove"
   },
   "ja-JP": {
+    "pro.alert.upgrade_account_title": "元のサブスクリプションを確認できません",
+    "pro.alert.upgrade_apple_account_message": "現在のApple購入アカウントで元のサブスクリプションを確認できないため、重複課金を防ぐために変更を停止しました。「メディアと購入」のアカウントを確認し、元のアカウントで購入を復元してから再試行してください。",
+    "pro.alert.upgrade_google_account_message": "現在のGoogle Playアカウントで元のサブスクリプションを確認できないため、重複課金を防ぐために変更を停止しました。元の購入アカウントに切り替えて購入を復元し、再試行してください。",
+
     "auth.login.agree_prefix": "以下を読み、同意しました",
     "auth.login.terms": "利用規約",
     "auth.login.and": "および",
