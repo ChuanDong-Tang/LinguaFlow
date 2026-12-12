@@ -20,9 +20,15 @@ if (!allowedTargets.has(targetKey)) {
   throw new Error("Use production/ios, production-google/android, or production-china/android");
 }
 
-const environment = options.dryRun
-  ? process.env
-  : { ...process.env, ...readProductionCosEnvironment() };
+const publicBaseUrl = process.env.LF_OTA_PUBLIC_BASE_URL?.trim() || "https://download.yueyantech.com";
+if (!["https://download.yueyantech.com", "https://oio-download-1422482413.cos.ap-shanghai.myqcloud.com"].includes(publicBaseUrl)) {
+  throw new Error("OTA public URL must use the approved public download bucket or its custom domain");
+}
+const environment = {
+  ...process.env,
+  ...(options.dryRun ? {} : readProductionCosEnvironment()),
+  LF_EXPO_UPDATES_PUBLIC_BASE_URL: publicBaseUrl,
+};
 const publisherArguments = [
   "--prefix",
   "apps/mobile",

@@ -154,3 +154,13 @@ After publishing, report the exact channel, runtime version, platform, and
 manifest update ID and source commit printed by the script. Validate on a
 preview installation before production when practical. A dry-run validates
 export and manifest construction but does not upload anything.
+
+### Public download domain fallback
+
+If the custom download domain has invalid TLS, verify the same public bucket's
+official HTTPS endpoint first. Set
+`LF_OTA_PUBLIC_BASE_URL=https://oio-download-1422482413.cos.ap-shanghai.myqcloud.com`
+when invoking `publish-ota-via-oio-main.mjs` for both dry-run and publication.
+The helper allows only this bucket endpoint or the original custom domain.
+This changes new manifest asset URLs, not the embedded update bootstrap URL,
+and does not repair old download links or the custom-domain certificate.

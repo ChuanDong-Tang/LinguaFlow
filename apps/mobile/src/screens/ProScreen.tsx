@@ -1,3 +1,4 @@
+import { requireOriginalStoreSubscription, StoreUpgradeOwnershipError } from "../services/payment/storeUpgradePreflight";
 import { reportGoogleBillingError } from "../services/payment/googleBillingDiagnostics";
 import { PointsUsageSheet } from "./shared/PointsUsageSheet";
 import React, { useEffect, useRef, useState } from "react";
@@ -878,11 +879,15 @@ export function ProScreen({
     planChange?: MobilePlanChangeResult,
   ): Promise<void> {
     assertGooglePlayBillingAvailable(productCode);
-    if (!(await ensureStoreConnected()) || !appleIap) return;
+    if (!(await ensureStoreConnected()) || !appleIap) {
+      if (planChange) await abandonPendingPlanChange();
+      return;
+    }
     const productId = getGooglePlayProductId(productCode);
     googleDiagnosticProductRef.current = productId;
     const product = appleIap.subscriptions.find((item) => item.id === productId);
     if (!product) {
+      if (planChange) await abandonPendingPlanChange();
       safeAlert(t("pro.alert.google_product_loading_title"), storeError ?? t("pro.alert.google_product_loading_message"));
       return;
     }
@@ -923,32 +928,17 @@ export function ProScreen({
         autoRenew.pendingChangeStatus === "scheduled" &&
         productCode === autoRenew.productCode
       );
-      const pendingProductId = isRevertingScheduledChange && autoRenew?.pendingProductCode
-        ? planChange?.googlePlayOldProductId?.trim() || getGooglePlayProductId(autoRenew.pendingProductCode)
-        : null;
-      const availableGooglePlayPurchases = currentProductId && replacementMode
-        ? (await getAvailablePurchases())
-          .filter(isGooglePlayProPurchase)
-          .sort((left, right) => Number(right.transactionDate ?? 0) - Number(left.transactionDate ?? 0))
-        : [];
-      // During a deferred replacement Google can temporarily report the old
-      // product id for the new stable token even after the backend has moved
-      // to the next plan. Prefer the exact product, then safely fall back to
-      // the newest purchase from OIO's one subscription group.
-      const existingPurchase = availableGooglePlayPurchases.find(
-        (purchase) => purchase.productId === currentProductId
-      ) ?? availableGooglePlayPurchases[0] ?? null;
-      const pendingPurchaseUpdate = isRevertingScheduledChange && pendingProductId
-        ? availableGooglePlayPurchases
-          .map(getGooglePlayPendingPurchaseUpdate)
-          .find((update) => update?.products.includes(pendingProductId)) ?? null
-        : null;
-      const oldPurchaseToken = isRevertingScheduledChange
-        ? planChange?.googlePlayPurchaseToken?.trim() || pendingPurchaseUpdate?.purchaseToken || null
-        : existingPurchase ? getGooglePlayPurchaseToken(existingPurchase) : null;
-      if (currentProductId && replacementMode && !oldPurchaseToken) {
-        throw new Error("Google Play current subscription purchase token is unavailable. Restore purchases and try again.");
-      }
+      const verifyGoogleUpgradeOwnership = async () => {
+        if (!planChange) return null;
+        if (!currentProductId || !replacementMode) throw new StoreUpgradeOwnershipError();
+        return requireOriginalStoreSubscription({
+          provider: "google_play",
+          expectedId: planChange.googlePlayPurchaseToken,
+          query: () => getAvailablePurchases(),
+          allowPendingReplacement: isRevertingScheduledChange,
+        });
+      };
+      const oldPurchaseToken = await verifyGoogleUpgradeOwnership();
       const subscriptionReplacementParams = isRevertingScheduledChange && currentProductId
         ? {
             // A deferred change is represented by two line items: the active
@@ -1006,6 +996,7 @@ export function ProScreen({
           await endConnection();
           const reconnected = await appleIap.reconnect();
           if (!reconnected) throw new Error(t("pro.alert.google_not_initialized"));
+          await verifyGoogleUpgradeOwnership();
           purchaseResult = await appleIap.requestPurchase(purchaseRequest);
         } finally {
           googlePlayStalePurchaseSessionRef.current = false;
@@ -1024,6 +1015,12 @@ export function ProScreen({
       googlePlayPurchaseIntentRef.current = false;
       await abandonPendingPlanChange();
       if (!isScreenAlive()) return;
+      if (error instanceof StoreUpgradeOwnershipError) {
+        safeAlert(t("pro.alert.upgrade_account_title"), t("pro.alert.upgrade_google_account_message"));
+        setIsPaying(false);
+        setIsAutoRenewLoading(false);
+        return;
+      }
       if (isAppleUserCancelledPurchase(error)) {
         setIsPaying(false);
         setIsAutoRenewLoading(false);
@@ -1292,6 +1289,13 @@ export function ProScreen({
           return;
         }
       }
+      if (options?.planChange) {
+        await requireOriginalStoreSubscription({
+          provider: "apple",
+          expectedId: options.planChange.appleOriginalTransactionId,
+          query: () => getAvailablePurchases({ onlyIncludeActiveItemsIOS: true }),
+        });
+      }
       applePurchaseIntentRef.current = true;
       startApplePurchaseTimeout(options?.planChange);
       const purchaseResult = await appleIap.requestPurchase({
@@ -1317,6 +1321,12 @@ export function ProScreen({
       applePurchaseIntentRef.current = false;
       await abandonPendingPlanChange();
       if (!isScreenAlive()) return;
+      if (error instanceof StoreUpgradeOwnershipError) {
+        safeAlert(t("pro.alert.upgrade_account_title"), t("pro.alert.upgrade_apple_account_message"));
+        setIsPaying(false);
+        setIsAutoRenewLoading(false);
+        return;
+      }
       if (isAppleUserCancelledPurchase(error)) {
         setIsPaying(false);
         setIsAutoRenewLoading(false);
@@ -2284,26 +2294,6 @@ function isGooglePlayProPurchase(purchase: Purchase): boolean {
     purchase.productId === GOOGLE_PLAY_PRO_MONTHLY_SUBSCRIPTION_PRODUCT_ID ||
     purchase.productId === GOOGLE_PLAY_PRO_YEARLY_SUBSCRIPTION_PRODUCT_ID
   );
-}
-
-function getGooglePlayPendingPurchaseUpdate(
-  purchase: Purchase,
-): { products: string[]; purchaseToken: string } | null {
-  const update = (purchase as {
-    pendingPurchaseUpdateAndroid?: {
-      products?: unknown;
-      purchaseToken?: unknown;
-    } | null;
-  }).pendingPurchaseUpdateAndroid;
-  const products = Array.isArray(update?.products)
-    ? update.products.filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
-    : [];
-  const purchaseToken = typeof update?.purchaseToken === "string"
-    ? update.purchaseToken.trim()
-    : "";
-  return products.length > 0 && purchaseToken
-    ? { products, purchaseToken }
-    : null;
 }
 
 function isEmptyApplePurchaseResult(result: unknown): boolean {

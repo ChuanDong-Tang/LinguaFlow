@@ -576,6 +576,7 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: PaymentRouteDe
           targetProductCode: req.body.targetProductCode,
           timing: result.timing,
           effectiveAt: result.effectiveAt?.toISOString() ?? null,
+          appleOriginalTransactionId: current.provider === "apple" ? current.providerAgreementId : null,
           appleProductId: current.provider === "apple"
             ? appleProductIdFor(req.body.targetProductCode, config)
             : null,
@@ -588,11 +589,9 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: PaymentRouteDe
           googlePlayReplacementMode: current.provider === "google_play"
             ? result.timing === "immediate" ? "CHARGE_PRORATED_PRICE" : "DEFERRED"
             : null,
-          // queryPurchasesAsync does not consistently expose the pending
-          // purchase token for an already scheduled DEFERRED replacement.
-          // Return it only to the authenticated owner while preparing a
-          // reversal; the device originally created this same token.
-          googlePlayPurchaseToken: isScheduledRevert
+          // Return the expected chain only to its authenticated owner. The
+          // client must also find it in the current device store account.
+          googlePlayPurchaseToken: current.provider === "google_play"
             ? current.providerAgreementId
             : null,
           googlePlayOldProductId: isScheduledRevert && current.pendingProductCode

@@ -84,6 +84,7 @@ export type MobilePlanChangeResult = {
   timing: "immediate" | "period_end";
   effectiveAt: string | null;
   jumpSchema?: string | null;
+  appleOriginalTransactionId?: string | null;
   appleProductId?: string | null;
   googlePlayProductId?: string | null;
   googlePlayBasePlanId?: string | null;
