@@ -1358,11 +1358,10 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: PaymentRouteDe
         status: "failed",
         errorCode: verifyErrorCode,
         errorMessage: message,
-        metadata: verifyErrorDetails
-          ? {
-              appleIapVerify: verifyErrorDetails,
-            }
-          : undefined,
+        metadata: {
+          transactionId: body.transactionId.trim(),
+          ...(verifyErrorDetails ? { appleIapVerify: verifyErrorDetails } : {}),
+        },
       });
       return reply.status(400).send({
         ok: false,

@@ -1,3 +1,4 @@
+import { registerVerifiedStoreAgreement } from "../PaidStoreAgreement.js";
 import { createHash } from "node:crypto";
 import type { PaymentEventRepository } from "@lf/core/ports/repository/PaymentEventRepository.js";
 import type { PaymentOrderRepository } from "@lf/core/ports/repository/PaymentOrderRepository.js";
@@ -193,6 +194,18 @@ export class AppleIapService {
       token,
       config.rootCaPem
     );
+    const link = await this.appleIapAccountLinkRepository?.findByAppAccountToken(createAppleAppAccountToken(userId));
+    if (link?.userId === userId && link.originalTransactionId &&
+      link.originalTransactionId !== subscription.providerAgreementId) {
+      const additional = await fetchSubscriptionStatuses(link.originalTransactionId, token, config.rootCaPem);
+      for (const status of additional.statuses) {
+        const tx = status.transaction;
+        if (tx && !tx.revocationDate && tx.expiresDate && tx.expiresDate > Date.now() &&
+          sameAppleAppAccountToken(tx.appAccountToken, createAppleAppAccountToken(userId))) {
+          await this.verifyMembershipTransaction({ userId, transactionId: tx.transactionId });
+        }
+      }
+    }
     const subscriptionProductId = getAppleSubscriptionProductId(config, subscription.productCode);
     if (!subscriptionProductId) return { status: "skipped", reason: "apple_product_id_missing" };
     const matching = findAppleSubscriptionStatus(appleStatus.statuses, {
@@ -469,6 +482,10 @@ export class AppleIapService {
       });
     }
 
+    if (transaction.revocationDate !== null) {
+      throw new AppleIapVerifyError("Apple transaction was revoked", "APPLE_TRANSACTION_REVOKED");
+    }
+
     const purchase = resolveApplePurchase(transaction.productId, config);
     if (!purchase) {
       throw new AppleIapVerifyError("Product id mismatch", "APPLE_PRODUCT_ID_MISMATCH", {
@@ -722,11 +739,12 @@ export class AppleIapService {
       }
     }
 
-    if (!existingOrder && !isExistingAppleSubscription) {
-      // 新开 Apple 购买/订阅才检查 active Pro；同一 originalTransactionId 的续费/restore 允许继续幂等处理。
+    if (purchaseKind === "single_purchase" && !existingOrder && !isExistingAppleSubscription) {
+      // Prepaid purchase limits must not reject an already-paid store subscription period.
       await this.paymentEntitlementService.assertCanStartNewProPurchase(input.userId);
     }
 
+    let paidAgreementConflict: { existingAgreementId: string } | null = null;
     if (purchaseKind === "auto_renew") {
       try {
         await this.appleIapAccountLinkRepository?.claimOriginalTransaction({
@@ -766,7 +784,7 @@ export class AppleIapService {
           });
         }
       } else {
-        await this.autoRenewService?.register({
+        if (this.autoRenewService) paidAgreementConflict = await registerVerifiedStoreAgreement(this.autoRenewService, {
           userId: input.userId,
           provider: "apple",
           providerAgreementId: originalTransactionId,
@@ -799,6 +817,7 @@ export class AppleIapService {
           environment: transaction.environment,
           transactionId: transaction.transactionId,
           originalTransactionId,
+          paidAgreementConflict,
           productId: transaction.productId,
           purchaseKind,
           price: transaction.price,
@@ -828,8 +847,15 @@ export class AppleIapService {
         periodStart: grantPeriodStart,
         periodEnd: grantPeriodEnd,
         prepaidLimit,
+        syncAutoRenewBilling: purchaseKind !== "auto_renew",
       });
       alreadyApplied = result.alreadyApplied;
+      if (paidAgreementConflict) {
+        await this.autoRenewService?.completeExternallyPaidStorePlanChange({
+          provider: "apple",
+          userId: input.userId, productCode, transactionId: transaction.transactionId,
+        });
+      }
       if (replacedAppleEntitlement && this.subscriptionService) {
         await this.subscriptionService.supersedePaymentGrant(replacedAppleEntitlement);
       }
@@ -850,6 +876,7 @@ export class AppleIapService {
             periodStart: grantPeriodStart,
             periodEnd: grantPeriodEnd,
             prepaidLimit,
+            syncAutoRenewBilling: purchaseKind !== "auto_renew",
           },
           replacedEntitlement: replacedAppleEntitlement,
         }),
@@ -1182,34 +1209,9 @@ export class AppleIapService {
     const link = await this.appleIapAccountLinkRepository.findByAppAccountToken(input.appAccountToken);
     if (!link) return;
 
-    await this.appleIapAccountLinkRepository.upsert({
-      appAccountToken: input.appAccountToken,
-      userId: link.userId,
-      originalTransactionId: input.originalTransactionId,
-      latestTransactionId: input.transactionId,
-    });
-    await this.autoRenewService.register({
-      userId: link.userId,
-      provider: "apple",
-      providerAgreementId: input.originalTransactionId,
-      latestTransactionId: input.transactionId,
-      currentPeriodStart: input.periodStart,
-      currentPeriodEnd: input.periodEnd,
-      nextPeriodEnd: input.periodEnd,
-      productCode: input.productCode,
-      metadata: {
-        source: "apple_server_notification_app_account_token",
-        appAccountToken: input.appAccountToken,
-      },
-    });
-    await this.autoRenewService.handleApplePaidTransaction({
-      originalTransactionId: input.originalTransactionId,
-      transactionId: input.transactionId,
-      productCode: input.productCode,
-      periodStart: input.periodStart,
-      periodEnd: input.periodEnd,
-      rawPayload: input.rawPayload,
-    });
+    // Reuse signature/ownership checks, paid-order audit and idempotent grants.
+    // Registration can conflict with another already-paid Apple agreement.
+    await this.verifyMembershipTransaction({ userId: link.userId, transactionId: input.transactionId });
   }
 
   private async canTransferAppleSubscriptionFromUser(input: {

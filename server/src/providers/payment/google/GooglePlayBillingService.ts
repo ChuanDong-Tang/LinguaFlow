@@ -1,3 +1,4 @@
+import { registerVerifiedStoreAgreement } from "../PaidStoreAgreement.js";
 import type { PaymentEventRepository } from "@lf/core/ports/repository/PaymentEventRepository.js";
 import type { PaymentOrderRepository } from "@lf/core/ports/repository/PaymentOrderRepository.js";
 import type { SubscriptionRepository } from "@lf/core/ports/repository/SubscriptionRepository.js";
@@ -301,9 +302,7 @@ export class GooglePlayBillingService {
         rawPayload: { source: "google_play_verify_replacement_reverted", subscription },
       });
     }
-    if (!existingOrder && !existingAutoRenew) {
-      await this.paymentEntitlementService.assertCanStartNewProPurchase(input.userId);
-    }
+    // Store-verified paid periods are not new prepaid purchase attempts.
 
     const result = await this.applyInitialGooglePlayPurchase({
       userId: input.userId,
@@ -913,7 +912,8 @@ export class GooglePlayBillingService {
     const autoRenew = providerChargeId
       ? null
       : await this.autoRenewService?.getGooglePlaySubscriptionByPurchaseToken(purchaseToken);
-    const entitlementProviderChargeId = providerChargeId ?? autoRenew?.latestTransactionId;
+    const entitlementProviderChargeId = providerChargeId ?? autoRenew?.latestTransactionId ??
+      (asRecord(asRecord(order?.metadata).googlePlay).paidAgreementConflict ? initialProviderChargeId : null);
     if (entitlementProviderChargeId) {
       await this.subscriptionRepository.cancelActiveBySourceOrderId({
         sourceOrderId: `google_play_iap:${entitlementProviderChargeId}`,
@@ -959,7 +959,7 @@ export class GooglePlayBillingService {
         },
       },
     });
-    const autoRenew = await this.autoRenewService?.register({
+    const paidAgreementConflict = this.autoRenewService ? await registerVerifiedStoreAgreement(this.autoRenewService, {
       userId: input.userId,
       provider: GOOGLE_PLAY_AUTORENEW_PROVIDER,
       providerAgreementId: input.purchaseToken,
@@ -976,27 +976,49 @@ export class GooglePlayBillingService {
         subscriptionState: input.subscription.subscriptionState ?? null,
         obfuscatedAccountId: input.obfuscatedAccountId,
       },
-    });
+    }) : null;
+    const autoRenew = await this.autoRenewService?.getGooglePlaySubscriptionByPurchaseToken(input.purchaseToken);
+    // A conflicting token has no local recurring row. Key each paid period by
+    // Google's order ID so future renewals are not mistaken for the first grant.
+    const priorConflict = asRecord(asRecord(order.metadata).googlePlay).paidAgreementConflict;
+    const initialGrant = await this.subscriptionRepository?.findBySourceOrderId(order.id);
+    const initialCoversPeriod = initialGrant && initialGrant.expiresAt >= input.periodEnd;
+    const entitlementSourceOrderId = (paidAgreementConflict || priorConflict) && !initialCoversPeriod && input.subscription.latestOrderId
+      ? `google_play_iap:${input.subscription.latestOrderId}` : order.id;
+    if (paidAgreementConflict || priorConflict) {
+      await this.paymentOrderRepository.updateStatus({
+        id: order.id, status: "paid", expectedCurrentStatuses: ["paid"],
+        metadata: mergeMetadata(order.metadata, {
+          googlePlay: { ...asRecord(asRecord(order.metadata).googlePlay),
+            latestOrderId: input.subscription.latestOrderId ?? null, paidAgreementConflict: paidAgreementConflict ?? priorConflict },
+        }),
+      });
+    }
 
     let alreadyApplied = false;
     try {
       const grant = await this.paymentEntitlementService.grantAfterPayment({
         userId: input.userId,
-        sourceOrderId: order.id,
+        sourceOrderId: entitlementSourceOrderId,
         productCode: input.productCode,
         channel: "android_iap",
         grantMode: "subscription_period",
         periodStart: input.periodStart,
         periodEnd: input.periodEnd,
         prepaidLimit: "skip",
+        syncAutoRenewBilling: false,
       });
       alreadyApplied = grant.alreadyApplied;
+      if (paidAgreementConflict) await this.autoRenewService?.completeExternallyPaidStorePlanChange({
+        provider: "google_play", userId: input.userId, productCode: input.productCode,
+        transactionId: input.subscription.latestOrderId ?? input.purchaseToken,
+      });
     } catch (error) {
       if (error instanceof ProRenewalTooEarlyError) throw error;
       if (!this.benefitGrantService) throw error;
       await this.benefitGrantService.enqueueGrant({
         userId: input.userId,
-        sourceOrderId: order.id,
+        sourceOrderId: entitlementSourceOrderId,
         productCode: input.productCode,
         channel: "android_iap",
         payload: createEntitlementGrantPayload({
@@ -1007,6 +1029,7 @@ export class GooglePlayBillingService {
             periodStart: input.periodStart,
             periodEnd: input.periodEnd,
             prepaidLimit: "skip",
+            syncAutoRenewBilling: false,
           },
         }),
       });

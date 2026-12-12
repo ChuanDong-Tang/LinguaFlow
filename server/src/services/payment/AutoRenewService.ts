@@ -318,6 +318,31 @@ export class AutoRenewService {
     return { subscription, timing, effectiveAt };
   }
 
+  /** A verified paid period can belong to a separate store agreement. */
+  async completeExternallyPaidStorePlanChange(input: {
+    provider: "apple" | "google_play";
+    userId: string;
+    productCode: string;
+    transactionId: string;
+  }): Promise<void> {
+    const current = await this.autoRenewRepository.findActiveByUserId(input.userId);
+    if (!current || current.provider !== input.provider ||
+      current.pendingChangeStatus !== "pending_confirmation" ||
+      current.pendingProductCode !== input.productCode || !current.pendingChangeRequestedAt) return;
+    await this.autoRenewRepository.releasePlanChangeReservation({
+      id: current.id,
+      pendingChangeRequestedAt: current.pendingChangeRequestedAt,
+      metadata: mergeMetadata(current.metadata, {
+        planChangeRecovery: {
+          reason: "verified_separate_store_paid_period",
+          transactionId: input.transactionId,
+          targetProductCode: input.productCode,
+          recoveredAt: new Date().toISOString(),
+        },
+      }),
+    });
+  }
+
   /**
    * Release a StoreKit/Play purchase reservation only when the client has
    * explicitly reported that the purchase sheet was abandoned. Scheduled
