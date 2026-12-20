@@ -1723,6 +1723,14 @@ export class CardService {
     return toPage(matches, exhausted ? undefined : lastScanned);
   }
 
+  async podcastRange(userId: string, fromDateKey: string, toDateKey: string) {
+    assertDateKey(fromDateKey);
+    assertDateKey(toDateKey);
+    if (fromDateKey > toDateKey) throw new CardValidationError("Invalid podcast date range");
+    const ids = await this.repository.listPodcastCardIds(userId, fromDateKey, toDateKey);
+    return { recordIds: ids.map((id) => cardRecordId("card", id)) };
+  }
+
   async listDateKeys(userId: string, fromDateKey: string, toDateKey: string): Promise<string[]> {
     assertDateKey(fromDateKey);
     assertDateKey(toDateKey);
@@ -1730,14 +1738,15 @@ export class CardService {
     return this.repository.listDateKeysByUser(userId, fromDateKey, toDateKey);
   }
 
-  async calendarSummary(userId: string, fromDateKey: string, toDateKey: string) {
+  async calendarSummary(userId: string, fromDateKey: string, toDateKey: string, includeLifetime = false) {
     assertDateKey(fromDateKey);
     assertDateKey(toDateKey);
     if (fromDateKey > toDateKey) throw new CardValidationError("Invalid calendar range");
     if (dateRangeDays(fromDateKey, toDateKey) > 370) throw new CardValidationError("Calendar range is too large");
-    const [aggregated, firstRecordDateKey, covers] = await Promise.all([
+    const [aggregated, firstRecordDateKey, lifetimeTotals, covers] = await Promise.all([
       this.repository.aggregateCalendarByDate(userId, fromDateKey, toDateKey),
       this.repository.findEarliestCompletedDateKey(userId),
+      includeLifetime ? this.repository.calendarLifetimeTotals(userId) : undefined,
       this.imageService ? this.repository.firstImageByDate(userId, fromDateKey, toDateKey).catch(() => []) : Promise.resolve([]),
     ]);
     // Each day's first photo, shown in the calendar instead of a plain heat cell.
@@ -1749,6 +1758,7 @@ export class CardService {
       fromDateKey,
       toDateKey,
       firstRecordDateKey,
+      ...(lifetimeTotals ? { lifetimeTotals } : {}),
       totals: {
         cardCount: days.reduce((sum, day) => sum + day.cardCount, 0),
         originalChars: days.reduce((sum, day) => sum + day.originalChars, 0),

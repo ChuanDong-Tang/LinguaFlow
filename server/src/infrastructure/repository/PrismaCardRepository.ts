@@ -1123,6 +1123,17 @@ export class PrismaCardRepository implements CardRepository {
     return rows.map(toEntry);
   }
 
+  async listPodcastCardIds(userId: string, fromDateKey: string, toDateKey: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT "id" FROM "cards"
+        WHERE "userId" = $1 AND "dateKey" BETWEEN $2 AND $3
+          AND "status" = 'completed' AND "deletedAt" IS NULL AND "isSample" = false
+        ORDER BY "dateKey", "recordedAt", "id"`,
+      userId, fromDateKey, toDateKey,
+    );
+    return rows.map((row) => row.id);
+  }
+
   async listDateKeysByUser(userId: string, fromDateKey: string, toDateKey: string): Promise<string[]> {
     const rows = await this.prisma.card.findMany({
       where: {
@@ -1283,6 +1294,17 @@ export class PrismaCardRepository implements CardRepository {
       clozeAttemptedBlankCount: Number(row.clozeAttemptedBlankCount),
       clozeCorrectBlankCount: Number(row.clozeCorrectBlankCount),
     }));
+  }
+
+  async calendarLifetimeTotals(userId: string) {
+    const [row] = await this.prisma.$queryRawUnsafe<Array<{ cardCount: bigint; recordedDays: bigint }>>(
+      `SELECT COUNT(*) AS "cardCount", COUNT(DISTINCT "dateKey") AS "recordedDays"
+         FROM "cards"
+        WHERE "userId" = $1 AND "status" = 'completed'
+          AND "deletedAt" IS NULL AND "isSample" = false`,
+      userId,
+    );
+    return { cardCount: Number(row.cardCount), recordedDays: Number(row.recordedDays) };
   }
 
   async findEarliestCompletedDateKey(userId: string): Promise<string | null> {

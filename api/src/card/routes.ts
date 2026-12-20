@@ -922,12 +922,13 @@ export function registerCardRoutes(app: FastifyInstance, deps: CardRouteDeps): v
     reply.header("x-request-id", requestId);
     const userId = await resolveCardUser(req, reply, deps, requestId, "/cards/calendar-summary");
     if (!userId) return;
-    const query = req.query as { fromDateKey?: unknown; toDateKey?: unknown };
+    const query = req.query as { fromDateKey?: unknown; toDateKey?: unknown; includeLifetime?: unknown };
     try {
       const data = await deps.cardService.calendarSummary(
         userId,
         String(query.fromDateKey ?? ""),
         String(query.toDateKey ?? ""),
+        query.includeLifetime === "1",
       );
       return reply.status(200).send({ ok: true, request_id: requestId, data });
     } catch (error) {
@@ -1257,6 +1258,24 @@ export function registerCardRoutes(app: FastifyInstance, deps: CardRouteDeps): v
       } catch (error) { return handleCardError(reply, requestId, error); }
     });
   }
+
+  app.get("/cards/podcast/range", async (req, reply) => {
+    const requestId = resolveRequestId(req.headers["x-request-id"]);
+    reply.header("x-request-id", requestId);
+    const userId = await resolveCardUser(req, reply, deps, requestId, "/cards/podcast/range");
+    if (!userId) return;
+    const query = req.query as { fromDateKey?: unknown; toDateKey?: unknown };
+    try {
+      const data = await deps.cardService.podcastRange(
+        userId,
+        typeof query.fromDateKey === "string" ? query.fromDateKey : "",
+        typeof query.toDateKey === "string" ? query.toDateKey : "",
+      );
+      return reply.status(200).send({ ok: true, request_id: requestId, data });
+    } catch (error) {
+      return handleCardError(reply, requestId, error);
+    }
+  });
 
   // Podcast home: folder covers + AI themes (themes may take a few seconds the
   // first time; afterwards they are served from the per-user snapshot).

@@ -398,6 +398,7 @@ export interface CardRepository {
   setLink(userId: string, cardId: string, link: { url: string; provider: string; title: string | null }): Promise<void>;
   /** Star or unstar a card. Returns false when the card does not exist. */
   setFavorite(userId: string, cardId: string, favoritedAt: Date | null): Promise<boolean>;
+  listPodcastCardIds(userId: string, fromDateKey: string, toDateKey: string): Promise<string[]>;
   listDateKeysByUser(userId: string, fromDateKey: string, toDateKey: string): Promise<string[]>;
   aggregateCalendarByDate(userId: string, fromDateKey: string, toDateKey: string): Promise<Array<{
     dateKey: string;
@@ -407,6 +408,7 @@ export interface CardRepository {
     clozeAttemptedBlankCount: number;
     clozeCorrectBlankCount: number;
   }>>;
+  calendarLifetimeTotals(userId: string): Promise<{ cardCount: number; recordedDays: number }>;
   findEarliestCompletedDateKey(userId: string): Promise<string | null>;
   /** Podcast home: card count and cover image per folder (custom cover, else the latest photo). */
   collectionPodcastStats(userId: string): Promise<Array<{ collectionId: string; cardCount: number; cover: CardImageAssetEntity | null }>>;
