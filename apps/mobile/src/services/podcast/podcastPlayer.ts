@@ -1,3 +1,4 @@
+import { playlistSettings, recentRecordIds } from "./datePlaylist";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { playCardTransitionSound } from "../audio/gameFeedbackAudio";
@@ -82,9 +83,10 @@ function shuffled<T>(values: T[]): T[] {
 
 export async function playPodcast(playlist: PodcastPlaylist, startRecordId?: string): Promise<void> {
   if (!playlist.recordIds.length) return;
-  const queue = state.order === "shuffle" ? shuffled(playlist.recordIds) : [...playlist.recordIds];
+  const { order, mode } = playlistSettings(playlist.id, state.order, state.mode);
+  const queue = order === "shuffle" ? shuffled(playlist.recordIds) : [...playlist.recordIds];
   const index = startRecordId ? Math.max(0, queue.indexOf(startRecordId)) : 0;
-  set({ playlist, queue, index, error: false });
+  set({ playlist, queue, index, order, mode, error: false });
   void rememberRecent(playlist);
   await playIndex(index);
 }
@@ -294,6 +296,6 @@ export async function loadRecentPodcasts(): Promise<PodcastPlaylist[]> {
 async function rememberRecent(playlist: PodcastPlaylist): Promise<void> {
   const recent = await loadRecentPodcasts();
   // Keep a longer history: the podcast library sorts by 最近播放.
-  const next = [{ ...playlist, recordIds: playlist.recordIds.slice(0, 60), playedAt: Date.now() }, ...recent.filter((item) => item.id !== playlist.id)].slice(0, 24);
+  const next = [{ ...playlist, recordIds: recentRecordIds(playlist.id, playlist.recordIds), playedAt: Date.now() }, ...recent.filter((item) => item.id !== playlist.id)].slice(0, 24);
   await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next)).catch(() => undefined);
 }

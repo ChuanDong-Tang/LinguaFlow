@@ -11,6 +11,7 @@ import { getLanguage, t } from "../../i18n";
 import { theme } from "../../theme";
 import { createStyles } from "../../styles";
 import { getCardRecordPage, getPodcastHome, setCardCollectionCover, type CardRecordSummary, type PodcastHomeData } from "../../services/api/cardApi";
+import { PodcastDateRange } from "./PodcastDateRange";
 import { loadRecentPodcasts, playPodcast, type PodcastPlaylist } from "../../services/podcast/podcastPlayer";
 
 type Collection = { id: string; name: string };
@@ -82,6 +83,8 @@ export function PodcastHome({ collections, bottomInset, onOpenPlayer }: {
           <Text style={styles.dayDate}>{dayKey(day.offset).slice(5).replace("-", "/")}</Text>
         </>}
       </Pressable>)}</View>
+
+      <PodcastDateRange busy={starting !== null} onPlay={(list) => void start(list.id, list.title, async () => list)} />
 
       <Text style={styles.sectionTitle}>{t("podcast.folders")}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.folderRow}>
