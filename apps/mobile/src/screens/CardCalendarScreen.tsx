@@ -118,7 +118,7 @@ export function CalendarSidebarPreview({ onPress }: { onPress: () => void }) {
         const today = dateKeyToDate(nextTodayKey);
         const oldestWeek = startOfWeekMonday(today);
         oldestWeek.setDate(oldestWeek.getDate() - 12 * 7);
-        const nextSummary = await getCardCalendarSummary(dateKey(oldestWeek), nextTodayKey);
+        const nextSummary = await getCardCalendarSummary(dateKey(oldestWeek), nextTodayKey, true);
         if (!alive || requestId !== requestIdRef.current) return;
         setTodayKey(nextTodayKey);
         setSummary(nextSummary);
@@ -152,7 +152,7 @@ export function CalendarSidebarPreview({ onPress }: { onPress: () => void }) {
   }));
   const byDate = new Map(summary?.days.map((day) => [day.dateKey, day]) ?? []);
   return <Pressable style={styles.sidebarPreview} onPress={onPress}>
-    <View style={styles.sidebarStats}><View style={styles.sidebarStatItem}><Text style={styles.sidebarStatValue}>{summary?.totals.cardCount ?? 0}</Text><Text style={styles.sidebarStatLabel}>{t("calendar.cards")}</Text></View><View style={[styles.sidebarStatItem, styles.sidebarStatItemRight]}><Text style={styles.sidebarStatValue}>{summary?.totals.recordedDays ?? 0}</Text><Text style={styles.sidebarStatLabel}>{t("calendar.recorded_days")}</Text></View></View>
+    <View style={styles.sidebarStats}><View style={styles.sidebarStatItem}><Text style={styles.sidebarStatValue}>{summary?.lifetimeTotals?.cardCount ?? "—"}</Text><Text style={styles.sidebarStatLabel}>{t("calendar.cards")}</Text></View><View style={[styles.sidebarStatItem, styles.sidebarStatItemRight]}><Text style={styles.sidebarStatValue}>{summary?.lifetimeTotals?.recordedDays ?? "—"}</Text><Text style={styles.sidebarStatLabel}>{t("calendar.recorded_days")}</Text></View></View>
     <View style={calendarSidebarStyles.heatmap}>
       {weeks.map((week, weekIndex) => <View key={`week:${weekIndex}`} style={calendarSidebarStyles.week}>
         {week.map((day) => {

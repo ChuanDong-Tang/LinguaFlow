@@ -515,6 +515,7 @@ export async function getCardDateKeys(fromDateKey: string, toDateKey: string): P
 }
 
 export type CardCalendarSummary = {
+  lifetimeTotals?: { cardCount: number; recordedDays: number };
   fromDateKey: string;
   toDateKey: string;
   firstRecordDateKey: string | null;
@@ -522,8 +523,8 @@ export type CardCalendarSummary = {
   days: Array<{ dateKey: string; cardCount: number; originalChars: number; clozeBlankCount: number; clozeAttemptedBlankCount: number; clozeCorrectBlankCount: number; /** First photo of the day, if any. */ coverUrl?: string | null }>;
 };
 
-export async function getCardCalendarSummary(fromDateKey: string, toDateKey: string): Promise<CardCalendarSummary> {
-  return request(`/cards/calendar-summary?fromDateKey=${encodeURIComponent(fromDateKey)}&toDateKey=${encodeURIComponent(toDateKey)}`);
+export async function getCardCalendarSummary(fromDateKey: string, toDateKey: string, includeLifetime = false): Promise<CardCalendarSummary> {
+  return request(`/cards/calendar-summary?fromDateKey=${encodeURIComponent(fromDateKey)}&toDateKey=${encodeURIComponent(toDateKey)}${includeLifetime ? "&includeLifetime=1" : ""}`);
 }
 
 export async function getRecentCardFragments(beforeDateKey: string): Promise<CardRecordSummary[]> {
@@ -944,6 +945,11 @@ export type PodcastHomeData = {
 };
 
 /** Podcast home: folder covers and AI-grouped themes. */
+export async function getPodcastRange(fromDateKey: string, toDateKey: string): Promise<{ recordIds: string[] }> {
+  const params = new URLSearchParams({ fromDateKey, toDateKey });
+  return request(`/cards/podcast/range?${params.toString()}`);
+}
+
 export async function getPodcastHome(appLocale: string): Promise<PodcastHomeData> {
   return request(`/cards/podcast/home?appLocale=${encodeURIComponent(appLocale)}`);
 }
