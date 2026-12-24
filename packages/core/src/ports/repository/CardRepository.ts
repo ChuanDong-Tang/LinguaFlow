@@ -408,6 +408,7 @@ export interface CardRepository {
     clozeAttemptedBlankCount: number;
     clozeCorrectBlankCount: number;
   }>>;
+  practiceHistory(userId: string): Promise<Array<{ clozeState: unknown }>>;
   calendarLifetimeTotals(userId: string): Promise<{ cardCount: number; recordedDays: number }>;
   findEarliestCompletedDateKey(userId: string): Promise<string | null>;
   /** Podcast home: card count and cover image per folder (custom cover, else the latest photo). */

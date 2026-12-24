@@ -922,13 +922,14 @@ export function registerCardRoutes(app: FastifyInstance, deps: CardRouteDeps): v
     reply.header("x-request-id", requestId);
     const userId = await resolveCardUser(req, reply, deps, requestId, "/cards/calendar-summary");
     if (!userId) return;
-    const query = req.query as { fromDateKey?: unknown; toDateKey?: unknown; includeLifetime?: unknown };
+    const query = req.query as { fromDateKey?: unknown; toDateKey?: unknown; includeLifetime?: unknown; includePractice?: unknown };
     try {
       const data = await deps.cardService.calendarSummary(
         userId,
         String(query.fromDateKey ?? ""),
         String(query.toDateKey ?? ""),
         query.includeLifetime === "1",
+        query.includePractice === "1",
       );
       return reply.status(200).send({ ok: true, request_id: requestId, data });
     } catch (error) {

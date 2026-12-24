@@ -34,3 +34,27 @@ test("sidebar includes older days once while the calendar stays range-scoped", a
     db.close();
   }
 });
+
+test("account practice counts repeats across content, excludes samples, deleted cards and superseded legacy rows", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`CREATE TABLE cards (id TEXT, userId TEXT, status TEXT, deletedAt TEXT, isSample BOOLEAN);
+      CREATE TABLE card_content_practice_states (userId TEXT, cardId TEXT, clozeState TEXT);
+      CREATE TABLE card_practice_states (userId TEXT, cardId TEXT, clozeState TEXT);
+      INSERT INTO cards VALUES ('a','me','completed',NULL,false), ('b','me','completed',NULL,false),
+        ('c','me','completed','gone',false), ('d','me','completed',NULL,true), ('e','other','completed',NULL,false);
+      INSERT INTO card_content_practice_states VALUES ('me','a','3'), ('me','a','1'), ('me','c','5'), ('other','e','6');
+      INSERT INTO card_practice_states VALUES ('me','a','9'), ('me','b','0'), ('me','d','4');`);
+    const repo = new PrismaCardRepository({
+      $queryRawUnsafe: async (sql: string, userId: string) => db.prepare(sql).all({ $1: userId }).map(row => ({
+        clozeState: { blanks: [{ id: "word", attempts: Number(row.clozeState) + 1, correctCount: Number(row.clozeState) }] },
+      })),
+    } as never);
+    repo.findEarliestCompletedDateKey = async () => null;
+    repo.aggregateCalendarByDate = async () => [];
+    const service = new CardService(repo, {} as never, {} as never, {} as never, 60000);
+    const summary = await service.calendarSummary("me", "2026-01-01", "2026-01-01", false, true);
+    assert.deepEqual(summary.practice, { blanks: 3, attempted: 3, correct: 4, incorrect: 3, learning: 1, fluent: 1, markedOnly: 0 });
+    assert.equal("practice" in await service.calendarSummary("me","2026-01-01","2026-01-01"), false);
+  } finally { db.close(); }
+});

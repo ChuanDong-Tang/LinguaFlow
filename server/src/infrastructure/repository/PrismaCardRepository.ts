@@ -1296,6 +1296,24 @@ export class PrismaCardRepository implements CardRepository {
     }));
   }
 
+  // Content-specific states supersede legacy practice for the same card.
+  async practiceHistory(userId: string) {
+    return this.prisma.$queryRawUnsafe<Array<{ clozeState: unknown }>>(
+      `WITH eligible AS (
+         SELECT "id" FROM "cards" WHERE "userId" = $1 AND "status" = 'completed'
+           AND "deletedAt" IS NULL AND "isSample" = false
+       )
+       SELECT s."clozeState" FROM "card_content_practice_states" s
+       JOIN eligible c ON c."id" = s."cardId" WHERE s."userId" = $1 AND s."clozeState" IS NOT NULL
+       UNION ALL
+       SELECT l."clozeState" FROM "card_practice_states" l
+       JOIN eligible c ON c."id" = l."cardId" WHERE l."userId" = $1 AND l."clozeState" IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM "card_content_practice_states" s
+                         WHERE s."cardId" = l."cardId" AND s."userId" = $1)`,
+      userId,
+    );
+  }
+
   async calendarLifetimeTotals(userId: string) {
     const [row] = await this.prisma.$queryRawUnsafe<Array<{ cardCount: bigint; recordedDays: bigint }>>(
       `SELECT COUNT(*) AS "cardCount", COUNT(DISTINCT "dateKey") AS "recordedDays"

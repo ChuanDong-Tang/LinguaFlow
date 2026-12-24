@@ -1,5 +1,5 @@
 import { deriveCardLearningStatus } from "@lf/core/text/cardLearningStatus.js";
-import { clozeProgress, recordClozeAttempt } from "@lf/core/text/clozeProgress.js";
+import { clozeProgress, practiceTotals, recordClozeAttempt } from "@lf/core/text/clozeProgress.js";
 import { parseVideoUrl } from "@lf/core/text/videoLink.js";
 import { TUTORIAL_CLIENT_ID, tutorialPractice } from "./cardTutorial.js";
 import { countGraphemes, isUtf16GraphemeBoundary, truncateGraphemes } from "@lf/core/text/grapheme.js";
@@ -1738,15 +1738,16 @@ export class CardService {
     return this.repository.listDateKeysByUser(userId, fromDateKey, toDateKey);
   }
 
-  async calendarSummary(userId: string, fromDateKey: string, toDateKey: string, includeLifetime = false) {
+  async calendarSummary(userId: string, fromDateKey: string, toDateKey: string, includeLifetime = false, includePractice = false) {
     assertDateKey(fromDateKey);
     assertDateKey(toDateKey);
     if (fromDateKey > toDateKey) throw new CardValidationError("Invalid calendar range");
     if (dateRangeDays(fromDateKey, toDateKey) > 370) throw new CardValidationError("Calendar range is too large");
-    const [aggregated, firstRecordDateKey, lifetimeTotals, covers] = await Promise.all([
+    const [aggregated, firstRecordDateKey, lifetimeTotals, practice, covers] = await Promise.all([
       this.repository.aggregateCalendarByDate(userId, fromDateKey, toDateKey),
       this.repository.findEarliestCompletedDateKey(userId),
       includeLifetime ? this.repository.calendarLifetimeTotals(userId) : undefined,
+      includePractice ? this.repository.practiceHistory(userId).then(practiceTotals) : undefined,
       this.imageService ? this.repository.firstImageByDate(userId, fromDateKey, toDateKey).catch(() => []) : Promise.resolve([]),
     ]);
     // Each day's first photo, shown in the calendar instead of a plain heat cell.
@@ -1759,6 +1760,7 @@ export class CardService {
       toDateKey,
       firstRecordDateKey,
       ...(lifetimeTotals ? { lifetimeTotals } : {}),
+      ...(practice ? { practice } : {}),
       totals: {
         cardCount: days.reduce((sum, day) => sum + day.cardCount, 0),
         originalChars: days.reduce((sum, day) => sum + day.originalChars, 0),

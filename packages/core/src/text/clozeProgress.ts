@@ -55,3 +55,30 @@ function blanksOf(state: unknown): BlankLike[] {
     ? blanks.filter((blank): blank is BlankLike => Boolean(blank) && typeof blank === "object" && typeof (blank as BlankLike).id === "string")
     : [];
 }
+
+/** Historical counters belong to surviving blanks. A manually mastered or
+ * revealed blank without attempt counters never awards points. */
+export function practiceTotals(states: ReadonlyArray<{ clozeState: unknown }>) {
+  const totals = { blanks: 0, attempted: 0, correct: 0, incorrect: 0, learning: 0, fluent: 0, markedOnly: 0 };
+  for (const state of states) {
+    for (const blank of blanksOf(state.clozeState)) {
+      totals.blanks++;
+      const attempts = typeof blank.attempts === "number" && Number.isSafeInteger(blank.attempts) ? blank.attempts : 0;
+      if (attempts < 1) {
+        // Memory-round completion (including skips) and old correct answers
+        // both set mastered. Keep this evidence separate from graded attempts.
+        if (blank.mastered === true) totals.markedOnly++;
+        continue;
+      }
+      const correct = typeof blank.correctCount === "number" && Number.isSafeInteger(blank.correctCount)
+        ? Math.min(attempts, Math.max(0, blank.correctCount)) : 0;
+      totals.attempted++;
+      totals.correct += correct;
+      totals.incorrect += attempts - correct;
+      if (blank.lastResult === "incorrect" || !correct) continue;
+      if (correct >= 3) totals.fluent++;
+      else totals.learning++;
+    }
+  }
+  return totals;
+}
