@@ -250,31 +250,19 @@ test("email codes can be self-hosted while phone codes still go to Authing", asy
 
 // ---------------------------------------------------------------- deletion & email binding
 
-test("deletion uses the account's email when only email codes are self-hosted", async () => {
+test("deletion never falls back to Authing when the account has no contact", async () => {
   const codes = codeService();
-  const accounts = [
-    user({ id: "both", phone: "13800000000", email: "both@example.com" }),
-    user({ id: "phone-only", phone: "13900000000", email: null }),
-  ];
-  const repository = {
-    findById: async (id: string) => accounts.find((candidate) => candidate.id === id) ?? null,
-    markPendingDeleteById: async () => accounts[0],
-  };
-  const sessions = { revokeAllByUserId: async () => undefined };
-  const service = new AccountDeletionService(repository as never, sessions as never, {
-    verificationCodes: codes.service,
-    passcodeProvider: (channel) => (channel === "email" ? "local" : "authing"),
-  });
-
-  assert.deepEqual(await service.prepare({ userId: "both" }), { authingToken: "local", method: "EMAIL_PASSCODE", target: "bo***@example.com" });
-  assert.deepEqual(await service.confirm({ userId: "both", method: "EMAIL_PASSCODE", passCode: "123456" }), { success: true });
-  await assert.rejects(service.prepare({ userId: "phone-only" }), (error: unknown) => (error as { code?: string }).code === "AUTHING_REAUTH_REQUIRED");
+  const repository = { findById: async () => user({ phone: null, email: null }) };
+  const service = new AccountDeletionService(repository as never, {} as never, codes.service);
+  const input = { userId: "user-1", authingToken: "old-client-token" };
+  await assert.rejects(service.prepare(input), /Account has no phone or email/);
+  await assert.rejects(service.confirm({ ...input, method: "EMAIL_PASSCODE", passCode: "123456" }), /no contact/);
+  assert.deepEqual(codes.sent, []);
 });
-
 
 test("self-hosted deletion sends the code to the account's own phone and only that account's code deletes it", async () => {
   const codes = codeService();
-  const accounts = [user({ id: "user-1", phone: "13800000000" }), user({ id: "user-2", phone: null, email: "two@example.com" })];
+  const accounts = [user({ id: "user-1", phone: "13800000000", email: "both@example.com" }), user({ id: "user-2", phone: null, email: "two@example.com" })];
   const deleted: string[] = [];
   const revoked: string[] = [];
   const repository = {
@@ -282,7 +270,7 @@ test("self-hosted deletion sends the code to the account's own phone and only th
     markPendingDeleteById: async (id: string) => { deleted.push(id); return accounts[0]; },
   };
   const sessions = { revokeAllByUserId: async (id: string) => { revoked.push(id); } };
-  const service = new AccountDeletionService(repository as never, sessions as never, { verificationCodes: codes.service, passcodeProvider: () => "local" });
+  const service = new AccountDeletionService(repository as never, sessions as never, codes.service);
 
   const prepared = await service.prepare({ userId: "user-1" });
   assert.deepEqual(prepared, { authingToken: "local", method: "PHONE_PASSCODE", target: "138****0000" });
@@ -293,7 +281,10 @@ test("self-hosted deletion sends the code to the account's own phone and only th
   assert.deepEqual(revoked, ["user-1"]);
 
   const emailOnly = await service.prepare({ userId: "user-2", authingToken: "old-client-token" });
-  assert.deepEqual(emailOnly, { authingToken: "old-client-token", method: "EMAIL_PASSCODE", target: "tw***@example.com" });
+  assert.deepEqual(emailOnly, { authingToken: "local", method: "EMAIL_PASSCODE", target: "tw***@example.com" });
+  await service.confirm({ userId: "user-2", method: "EMAIL_PASSCODE", passCode: codes.sent.at(-1)!.code });
+  assert.deepEqual(deleted, ["user-1", "user-2"]);
+  assert.deepEqual(revoked, deleted);
 });
 
 test("self-hosted email binding verifies the new address and stores it lower-case", async () => {

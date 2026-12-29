@@ -213,7 +213,7 @@ export function createApp() {
     authingPasswordFallback: () => getRuntimeConfig().authAuthingPasswordFallback,
     onPasswordCaptureFailed: (error) => app.log.warn({ err: error }, "password hash capture failed"),
   });
-  const accountDeletionService = new AccountDeletionService(userRepository, userSessionRepository, { verificationCodes, passcodeProvider });
+  const accountDeletionService = new AccountDeletionService(userRepository, userSessionRepository, verificationCodes);
   const accountEmailBindingService = new AccountEmailBindingService(userRepository, { verificationCodes, passcodeProvider });
   const runtimeConfig = getRuntimeConfig();
   const aiProvider = createAIProvider(runtimeConfig);

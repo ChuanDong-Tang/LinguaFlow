@@ -689,8 +689,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         errorCode: "DELETE_ACCOUNT_PREPARE_FAILED",
         errorMessage: message,
       });
-      if ((error as { code?: unknown } | null)?.code === "AUTHING_REAUTH_REQUIRED") {
-        return reply.status(401).send({ ok: false, error: { code: "AUTHING_REAUTH_REQUIRED", message: "请重新验证身份后注销" } });
+      if (message === "Account has no phone or email") {
+        return reply.status(400).send({ ok: false, error: { code: "DELETE_ACCOUNT_CONTACT_REQUIRED", message: "请先绑定邮箱再注销账号" } });
       }
       const mapped = mapVerificationCodeError(error);
       if (mapped) return reply.status(mapped.status).send({ ok: false, error: { code: mapped.code, message: mapped.message } });
